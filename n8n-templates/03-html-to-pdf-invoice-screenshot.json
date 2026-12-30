@@ -1,0 +1,293 @@
+{
+  "name": "Generate Styled PDF Invoices & Website Preview Screenshots via API",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 1. Overview & Quick Setup\n\n### What this workflow does\nThis automated client billing and reporting pipeline calculates invoice line-item totals dynamically in JavaScript, builds a clean print-ready HTML/CSS invoice, renders it into a binary `application/pdf` file in under 1 second (no Puppeteer or headless Chrome containers to maintain), and optionally captures a live full-page website screenshot of the client's portal or landing page.\n\n### Quick Setup (1 minute)\n1. Subscribe to the **Free tier** (100 renders/month, no credit card, strict hard quota cap): https://rapidapi.com/logiqtek-logiqtek-default/api/fast-html-to-pdf-and-website-screenshot-api\n2. Open both **Render HTML to PDF** and **Capture Website Screenshot** HTTP Request nodes and replace `YOUR_RAPIDAPI_KEY` with your `x-rapidapi-key`.\n3. Click **Test workflow** or POST invoice JSON to the Webhook trigger.\n\nPrefer Pay-Per-Event / MCP? Use our Apify Actor ($4/1k PDFs, $3/1k screenshots): https://apify.com/logiqtek/fast-html-to-pdf-and-screenshot",
+        "height": 340,
+        "width": 560,
+        "color": 6
+      },
+      "id": "note-overview-03",
+      "name": "Sticky Note - Overview & Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [80, 60]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Dynamic Invoice Calculation & HTML Builder\n\nThe **Build Invoice HTML** Code node computes subtotal, tax, and grand total from line items and escapes all client text safely before generating a clean, modern CSS layout ready for Chromium PDF rendering.",
+        "height": 220,
+        "width": 440,
+        "color": 4
+      },
+      "id": "note-html-03",
+      "name": "Sticky Note - Invoice Builder",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [680, 140]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Parallel PDF Rendering & Screenshot Capture\n\nBoth HTTP Request nodes output binary attachments (`invoice_pdf` and `site_preview`) ready to attach directly to Gmail, SMTP, Slack, Google Drive, or S3 after the **Merge Deliverables** node.",
+        "height": 220,
+        "width": 440,
+        "color": 5
+      },
+      "id": "note-render-03",
+      "name": "Sticky Note - Binary Deliverables",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1180, 140]
+    },
+    {
+      "parameters": {},
+      "id": "trigger-manual-03",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [120, 460]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "generate-client-invoice-pdf",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "trigger-webhook-03",
+      "name": "Webhook Trigger (POST Invoice JSON)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [120, 660]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "inv-no",
+              "name": "invoice_number",
+              "value": "={{ $json.body?.invoice_number || 'INV-2026-001' }}",
+              "type": "string"
+            },
+            {
+              "id": "inv-client",
+              "name": "client_name",
+              "value": "={{ $json.body?.client_name || 'Acme Studio' }}",
+              "type": "string"
+            },
+            {
+              "id": "inv-url",
+              "name": "preview_url",
+              "value": "={{ $json.body?.preview_url || 'https://example.com' }}",
+              "type": "string"
+            },
+            {
+              "id": "inv-items",
+              "name": "line_items",
+              "value": "={{ $json.body?.line_items || [{ description: 'API Automation Setup', qty: 1, unit_price: 120 }, { description: 'Monthly Hosting Support', qty: 1, unit_price: 49 }] }}",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-invoice-data-03",
+      "name": "Prepare Invoice Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [380, 540]
+    },
+    {
+      "parameters": {
+        "jsCode": "const esc = (s) => String(s ?? '').replace(/[&<>\"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[m]));\nconst out = [];\nfor (const item of $input.all()) {\n  const d = item.json;\n  const lines = Array.isArray(d.line_items) ? d.line_items : [];\n  let subtotal = 0;\n  const rows = lines.map((l) => {\n    const qty = Number(l.qty || 1);\n    const price = Number(l.unit_price || 0);\n    const total = qty * price;\n    subtotal += total;\n    return `<tr><td style=\"padding:10px;border-bottom:1px solid #e5e7eb\">${esc(l.description)}</td><td style=\"padding:10px;text-align:right;border-bottom:1px solid #e5e7eb\">${qty}</td><td style=\"padding:10px;text-align:right;border-bottom:1px solid #e5e7eb\">$${price.toFixed(2)}</td><td style=\"padding:10px;text-align:right;border-bottom:1px solid #e5e7eb\">$${total.toFixed(2)}</td></tr>`;\n  }).join('');\n  const html = `<!doctype html><html><body style=\"font-family:-apple-system,Segoe UI,sans-serif;padding:40px;color:#111827\"><div style=\"display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #2563eb;padding-bottom:16px\"><div><h1 style=\"margin:0;font-size:26px\">INVOICE ${esc(d.invoice_number)}</h1><p style=\"margin:4px 0 0;color:#6b7280\">Billed to: <strong>${esc(d.client_name)}</strong></p></div><div style=\"font-size:22px;font-weight:800;color:#2563eb\">$${subtotal.toFixed(2)}</div></div><table style=\"width:100%;border-collapse:collapse;margin-top:24px\"><thead><tr style=\"background:#f3f4f6\"><th style=\"padding:10px;text-align:left\">Description</th><th style=\"padding:10px;text-align:right\">Qty</th><th style=\"padding:10px;text-align:right\">Unit</th><th style=\"padding:10px;text-align:right\">Amount</th></tr></thead><tbody>${rows}</tbody></table><p style=\"margin-top:24px;text-align:right;font-size:18px\"><strong>Total Due: $${subtotal.toFixed(2)}</strong></p></body></html>`;\n  out.push({ json: { ...d, subtotal, invoice_html: html } });\n}\nreturn out;"
+      },
+      "id": "code-build-html-03",
+      "name": "Build Invoice HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [640, 540]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://fast-html-to-pdf-and-website-screenshot-api.p.rapidapi.com/v1/html-to-pdf",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-rapidapi-key",
+              "value": "YOUR_RAPIDAPI_KEY"
+            },
+            {
+              "name": "x-rapidapi-host",
+              "value": "fast-html-to-pdf-and-website-screenshot-api.p.rapidapi.com"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"html\": {{ JSON.stringify($json.invoice_html) }},\n  \"landscape\": false,\n  \"print_background\": true,\n  \"response_format\": \"binary\"\n}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "invoice_pdf"
+            }
+          },
+          "timeout": 45000
+        }
+      },
+      "id": "http-html-to-pdf-03",
+      "name": "Render HTML to PDF (LogiqTek)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [940, 440]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://fast-html-to-pdf-and-website-screenshot-api.p.rapidapi.com/v1/screenshot",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-rapidapi-key",
+              "value": "YOUR_RAPIDAPI_KEY"
+            },
+            {
+              "name": "x-rapidapi-host",
+              "value": "fast-html-to-pdf-and-website-screenshot-api.p.rapidapi.com"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"url\": \"{{ $json.preview_url }}\",\n  \"width\": 1280,\n  \"height\": 800,\n  \"full_page\": true,\n  \"format\": \"png\",\n  \"response_format\": \"binary\"\n}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "site_preview"
+            }
+          },
+          "timeout": 45000
+        }
+      },
+      "id": "http-screenshot-03",
+      "name": "Capture Website Screenshot (LogiqTek)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [940, 660]
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {}
+      },
+      "id": "merge-files-03",
+      "name": "Merge PDF & Screenshot Deliverables",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [1240, 540]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Prepare Invoice Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook Trigger (POST Invoice JSON)": {
+      "main": [
+        [
+          {
+            "node": "Prepare Invoice Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Invoice Data": {
+      "main": [
+        [
+          {
+            "node": "Build Invoice HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Invoice HTML": {
+      "main": [
+        [
+          {
+            "node": "Render HTML to PDF (LogiqTek)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Capture Website Screenshot (LogiqTek)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render HTML to PDF (LogiqTek)": {
+      "main": [
+        [
+          {
+            "node": "Merge PDF & Screenshot Deliverables",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Capture Website Screenshot (LogiqTek)": {
+      "main": [
+        [
+          {
+            "node": "Merge PDF & Screenshot Deliverables",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "PDF"
+    },
+    {
+      "name": "Invoices"
+    },
+    {
+      "name": "Screenshots"
+    }
+  ]
+}

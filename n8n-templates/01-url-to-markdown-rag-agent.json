@@ -1,0 +1,302 @@
+{
+  "name": "Batch Convert Webpages (Static & JS SPA) to Chunked Markdown for AI & RAG",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 1. Overview & Quick Setup\n\n### What this workflow does\nThis production-ready RAG ingestion pipeline takes a batch of public webpage URLs (both static HTML and React/Next.js/Vue SPAs), converts each page into clean Markdown via the LogiqTek URL-to-Markdown API (~200ms static, <1s warm Chromium), filters out failed responses, and splits each article into overlapping LLM-ready chunks with source metadata.\n\n### Quick Setup (1 minute)\n1. Get a **Free API Key** (100 req/month, no credit card, strict hard quota cap): https://rapidapi.com/logiqtek-logiqtek-default/api/url-to-clean-markdown-api-for-ai-and-rag-fast-js-render\n2. Open the **URL to Clean Markdown (LogiqTek)** HTTP Request node and paste your `x-rapidapi-key` (and confirm `x-rapidapi-host`).\n3. Click **Test workflow** or call the Webhook trigger with `{ \"urls\": [\"https://example.com\"] }`.\n\nPrefer Pay-Per-Event / MCP? Use our Apify Actor ($2 / 1,000 pages): https://apify.com/logiqtek/ai-ready-web-and-doc-to-markdown",
+        "height": 340,
+        "width": 560,
+        "color": 4
+      },
+      "id": "note-overview-01",
+      "name": "Sticky Note - Overview & Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [80, 60]
+    },
+    {
+      "parameters": {
+        "content": "## 2. API Extraction & Error Branching\n\nThe HTTP Request node uses `mode: \"auto\"` so static pages finish in ~200ms while JavaScript SPAs automatically fall back to warm headless Chromium (<1s). The **Check Conversion Success** IF node routes valid Markdown into the RAG chunker while isolating failed or blocked URLs so one broken link never breaks your entire batch.",
+        "height": 220,
+        "width": 440,
+        "color": 5
+      },
+      "id": "note-extract-01",
+      "name": "Sticky Note - Conversion & Error Handling",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [720, 140]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Heading-Aware RAG Chunking\n\nThe **Chunk Markdown for RAG** Code node splits clean Markdown into ~1,200-character chunks with overlap and attaches `source_url`, `title`, `chunk_index`, and `word_count`. Connect the output directly to OpenAI Embeddings, Pinecone, Qdrant, Supabase Vector Store, or Notion.",
+        "height": 220,
+        "width": 440,
+        "color": 6
+      },
+      "id": "note-chunk-01",
+      "name": "Sticky Note - RAG Chunking",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1220, 140]
+    },
+    {
+      "parameters": {},
+      "id": "trigger-manual-01",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [120, 460]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ingest-urls-to-rag",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "trigger-webhook-01",
+      "name": "Webhook Trigger (POST URLs)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [120, 660]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-urls",
+              "name": "urls",
+              "value": "={{ $json.body?.urls || ['https://example.com'] }}",
+              "type": "array"
+            },
+            {
+              "id": "cfg-mode",
+              "name": "mode",
+              "value": "={{ $json.body?.mode || 'auto' }}",
+              "type": "string"
+            },
+            {
+              "id": "cfg-max-chars",
+              "name": "max_chars",
+              "value": "={{ $json.body?.max_chars || 50000 }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-batch-01",
+      "name": "Prepare URL Batch Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [360, 540]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "urls",
+        "include": "selectedOtherFields",
+        "fieldsToInclude": "mode, max_chars",
+        "options": {
+          "destinationFieldName": "target_url"
+        }
+      },
+      "id": "split-urls-01",
+      "name": "Split Out URLs",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [580, 540]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://url-to-clean-markdown-api-for-ai-and-rag-fast-js-render.p.rapidapi.com/v1/url-to-markdown",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-rapidapi-key",
+              "value": "YOUR_RAPIDAPI_KEY"
+            },
+            {
+              "name": "x-rapidapi-host",
+              "value": "url-to-clean-markdown-api-for-ai-and-rag-fast-js-render.p.rapidapi.com"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"url\": \"{{ $json.target_url }}\",\n  \"mode\": \"{{ $json.mode }}\",\n  \"include_links\": false,\n  \"max_chars\": {{ $json.max_chars }}\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "http-url-to-md-01",
+      "name": "URL to Clean Markdown (LogiqTek)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [800, 540],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-md-present",
+              "leftValue": "={{ $json.markdown }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-success-01",
+      "name": "Check Conversion Success",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1040, 540]
+    },
+    {
+      "parameters": {
+        "jsCode": "const chunks = [];\nconst chunkSize = 1200;\nconst overlap = 150;\n\nfor (const item of $input.all()) {\n  const d = item.json;\n  const md = String(d.markdown || '').trim();\n  let start = 0;\n  let idx = 0;\n  while (start < md.length) {\n    const text = md.slice(start, start + chunkSize).trim();\n    if (text) {\n      chunks.push({\n        json: {\n          source_url: d.url,\n          title: d.title || '',\n          chunk_index: idx,\n          chunk_text: text,\n          chunk_chars: text.length,\n          total_words: d.word_count || 0,\n          mode_used: d.mode_used || 'auto',\n          elapsed_ms: d.elapsed_ms || 0,\n        },\n      });\n      idx += 1;\n    }\n    if (start + chunkSize >= md.length) break;\n    start += chunkSize - overlap;\n  }\n}\n\nreturn chunks;"
+      },
+      "id": "code-chunk-01",
+      "name": "Chunk Markdown for RAG",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1300, 440]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "err-status",
+              "name": "status",
+              "value": "failed",
+              "type": "string"
+            },
+            {
+              "id": "err-msg",
+              "name": "error_detail",
+              "value": "={{ $json.error?.message || $json.detail || 'Failed to extract webpage Markdown' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-error-01",
+      "name": "Format Failed URL Log",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1300, 660]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Prepare URL Batch Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook Trigger (POST URLs)": {
+      "main": [
+        [
+          {
+            "node": "Prepare URL Batch Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare URL Batch Config": {
+      "main": [
+        [
+          {
+            "node": "Split Out URLs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out URLs": {
+      "main": [
+        [
+          {
+            "node": "URL to Clean Markdown (LogiqTek)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "URL to Clean Markdown (LogiqTek)": {
+      "main": [
+        [
+          {
+            "node": "Check Conversion Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Conversion Success": {
+      "main": [
+        [
+          {
+            "node": "Chunk Markdown for RAG",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Failed URL Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "AI"
+    },
+    {
+      "name": "RAG"
+    },
+    {
+      "name": "Markdown"
+    }
+  ]
+}

@@ -1,0 +1,307 @@
+{
+  "name": "Batch Extract PDF, Word & Excel Tables to Clean Markdown for LLMs & RAG",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 1. Overview & Quick Setup\n\n### What this workflow does\nThis end-to-end document ingestion pipeline accepts batches of public PDF, Microsoft Word (`.docx`), Excel (`.xlsx`), or CSV URLs via Manual Trigger or Webhook, extracts structured GitHub-Flavored Markdown with tables preserved in under 1 second, handles failed downloads gracefully, and parses table sections + LLM prompt payloads ready for OpenAI, Claude, Airtable, or Google Sheets.\n\n### Quick Setup (1 minute)\n1. Get a **Free API Key** (100 docs/month, no credit card, strict hard quota cap): https://rapidapi.com/logiqtek-logiqtek-default/api/fast-pdf-docx-excel-to-markdown-api\n2. Open the **Doc to Clean Markdown (LogiqTek)** HTTP Request node and replace `YOUR_RAPIDAPI_KEY` with your `x-rapidapi-key` (and confirm `x-rapidapi-host`).\n3. Click **Test workflow** or POST `{ \"document_urls\": [\"https://.../report.pdf\"] }` to the Webhook.\n\nPrefer Pay-Per-Event / MCP? Use our Apify Actor ($5 / 1,000 docs): https://apify.com/logiqtek/fast-pdf-docx-excel-to-markdown",
+        "height": 340,
+        "width": 560,
+        "color": 5
+      },
+      "id": "note-overview-02",
+      "name": "Sticky Note - Overview & Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [80, 60]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Batch Document Extraction & Error Routing\n\nEach URL is sent via `multipart/form-data` to `/v1/doc-to-markdown` with `max_pages` capped safely. The **Check Document Extracted** IF node separates successful documents from broken/unsupported links so batch jobs never crash midway.",
+        "height": 220,
+        "width": 440,
+        "color": 4
+      },
+      "id": "note-extract-02",
+      "name": "Sticky Note - Extraction & Branching",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [720, 140]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Table Analysis & LLM Prompt Packaging\n\nThe **Structure Tables & LLM Prompt** Code node counts detected Markdown table rows, trims oversized text to stay within LLM token budgets, and outputs a ready-to-send prompt for OpenAI, Claude, or a Vector Store upsert node.",
+        "height": 220,
+        "width": 440,
+        "color": 6
+      },
+      "id": "note-parse-02",
+      "name": "Sticky Note - Post-Processing",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1220, 140]
+    },
+    {
+      "parameters": {},
+      "id": "trigger-manual-02",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [120, 460]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "parse-documents-to-markdown",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "trigger-webhook-02",
+      "name": "Webhook Trigger (POST Doc URLs)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [120, 660]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-docs",
+              "name": "document_urls",
+              "value": "={{ $json.body?.document_urls || ['https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf'] }}",
+              "type": "array"
+            },
+            {
+              "id": "cfg-max-pages",
+              "name": "max_pages",
+              "value": "={{ $json.body?.max_pages || 50 }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-doc-batch-02",
+      "name": "Prepare Document Batch",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [360, 540]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "document_urls",
+        "include": "selectedOtherFields",
+        "fieldsToInclude": "max_pages",
+        "options": {
+          "destinationFieldName": "file_url"
+        }
+      },
+      "id": "split-docs-02",
+      "name": "Split Out Document URLs",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [580, 540]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://fast-pdf-docx-excel-to-markdown-api.p.rapidapi.com/v1/doc-to-markdown",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-rapidapi-key",
+              "value": "YOUR_RAPIDAPI_KEY"
+            },
+            {
+              "name": "x-rapidapi-host",
+              "value": "fast-pdf-docx-excel-to-markdown-api.p.rapidapi.com"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "file_url",
+              "value": "={{ $json.file_url }}"
+            },
+            {
+              "name": "engine",
+              "value": "fast"
+            },
+            {
+              "name": "max_pages",
+              "value": "={{ String($json.max_pages) }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "id": "http-doc-to-md-02",
+      "name": "Doc to Clean Markdown (LogiqTek)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [800, 540],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-doc-ok",
+              "leftValue": "={{ $json.markdown }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-doc-ok-02",
+      "name": "Check Document Extracted",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1040, 540]
+    },
+    {
+      "parameters": {
+        "jsCode": "const out = [];\nfor (const item of $input.all()) {\n  const d = item.json;\n  const md = String(d.markdown || '').trim();\n  const tableRows = md.split('\\n').filter((line) => line.trim().startsWith('|') && line.trim().endsWith('|'));\n  const trimmed = md.length > 40000 ? md.slice(0, 40000) + '\\n\\n[TRUNCATED]' : md;\n  out.push({\n    json: {\n      filename: d.filename || 'document',\n      page_count: d.page_count || d.pages || 1,\n      word_count: d.word_count || 0,\n      detected_table_lines: tableRows.length,\n      elapsed_ms: d.elapsed_ms || 0,\n      markdown: trimmed,\n      llm_prompt: `Extract key entities, totals, and structured table insights from ${d.filename || 'this document'}:\\n\\n${trimmed}`,\n    },\n  });\n}\nreturn out;"
+      },
+      "id": "code-structure-02",
+      "name": "Structure Tables & LLM Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1300, 440]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "doc-err-status",
+              "name": "status",
+              "value": "failed",
+              "type": "string"
+            },
+            {
+              "id": "doc-err-msg",
+              "name": "error_detail",
+              "value": "={{ $json.error?.message || $json.detail || 'Document download or parsing failed' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-doc-error-02",
+      "name": "Format Failed Document Log",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1300, 660]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Prepare Document Batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook Trigger (POST Doc URLs)": {
+      "main": [
+        [
+          {
+            "node": "Prepare Document Batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Document Batch": {
+      "main": [
+        [
+          {
+            "node": "Split Out Document URLs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out Document URLs": {
+      "main": [
+        [
+          {
+            "node": "Doc to Clean Markdown (LogiqTek)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Doc to Clean Markdown (LogiqTek)": {
+      "main": [
+        [
+          {
+            "node": "Check Document Extracted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Document Extracted": {
+      "main": [
+        [
+          {
+            "node": "Structure Tables & LLM Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Failed Document Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "PDF"
+    },
+    {
+      "name": "RAG"
+    },
+    {
+      "name": "Document Parsing"
+    }
+  ]
+}
